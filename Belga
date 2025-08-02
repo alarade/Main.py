@@ -1,1 +1,98 @@
 
+from flask import Flask, render_template, request, redirect, url_for
+from flask_sqlalchemy import SQLAlchemy
+
+# Initialize the Flask application
+app = Flask(__name__)
+app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///medicines.db'
+app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+db = SQLAlchemy(app)
+
+# --- Database Models ---
+
+class Medicine(db.Model):
+    """
+    Represents a medicine product in the database.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    price = db.Column(db.Float, nullable=False)
+    image_url = db.Column(db.String(255))
+    is_prescription_required = db.Column(db.Boolean, default=False)
+
+    def __repr__(self):
+        return f'<Medicine {self.name}>'
+
+class CartItem(db.Model):
+    """
+    Represents an item in a user's shopping cart.
+    A more advanced app would link this to a specific user.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    medicine_id = db.Column(db.Integer, db.ForeignKey('medicine.id'), nullable=False)
+    quantity = db.Column(db.Integer, default=1)
+    medicine = db.relationship('Medicine', backref='cart_items')
+
+    def __repr__(self):
+        return f'<CartItem {self.medicine.name}>'
+
+# Create database tables
+with app.app_context():
+    db.create_all()
+
+# --- Routes ---
+
+@app.route('/')
+def index():
+    """
+    The homepage route to display all available medicines.
+    """
+    medicines = Medicine.query.all()
+    return render_template('index.html', medicines=medicines)
+
+@app.route('/add_to_cart/<int:medicine_id>')
+def add_to_cart(medicine_id):
+    """
+    Adds a medicine to the shopping cart.
+    """
+    # Check if the item is already in the cart
+    cart_item = CartItem.query.filter_by(medicine_id=medicine_id).first()
+    if cart_item:
+        cart_item.quantity += 1
+    else:
+        new_cart_item = CartItem(medicine_id=medicine_id, quantity=1)
+        db.session.add(new_cart_item)
+
+    db.session.commit()
+    return redirect(url_for('cart'))
+
+@app.route('/cart')
+def cart():
+    """
+    Displays the contents of the shopping cart.
+    """
+    cart_items = CartItem.query.all()
+    total_price = sum(item.medicine.price * item.quantity for item in cart_items)
+    return render_template('cart.html', cart_items=cart_items, total_price=total_price)
+
+# --- Initial Data (Run this once to populate the database) ---
+
+def add_initial_data():
+    """
+    Adds some sample medicines to the database.
+    """
+    with app.app_context():
+        # Check if the database is empty
+        if not Medicine.query.first():
+            db.session.add_all([
+                Medicine(name='Paracetamol', description='Pain reliever and fever reducer.', price=5.50, image_url='paracetamol.jpg', is_prescription_required=False),
+                Medicine(name='Amoxicillin', description='An antibiotic used to treat bacterial infections.', price=12.75, image_url='amoxicillin.jpg', is_prescription_required=True),
+                Medicine(name='Ibuprofen', description='Nonsteroidal anti-inflammatory drug (NSAID).', price=7.20, image_url='ibuprofen.jpg', is_prescription_required=False)
+            ])
+            db.session.commit()
+            print("Initial medicine data added.")
+
+if __name__ == '__main__':
+    add_initial_data()
+    app.run(debug=True)
